@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated/prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+}
+
+enum DifficultyTier {
+  POOR
+  AVERAGE
+  ADVANCED
+}
+
+enum ResourceType {
+  PDF
+  VIDEO
+  WEBSITE
+  PPT
+  PYQ
+}
+
+model User {
+  id          String   @id @default(uuid())
+  authId      String   @unique
+  role        Role
+  name        String
+  gender      String?
+  age         Int?
+  yearOfStudy String?
+  branch      String?
+  collegeName String?
+  collegeType String?
+  points      Int      @default(0)
+  createdAt   DateTime @default(now())
+  subjects        Subject[]         @relation("OwnedSubjects")
+  quizAttempts    QuizAttempt[]
+  progress        StudentProgress[]
+  uploadedResources Resource[]      @relation("TeacherUploads")
+  enrollments     Enrollment[]
+  subtopicCompletions SubtopicCompletion[]
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  name        String
+  ownerId     String
+  owner       User     @relation("OwnedSubjects", fields: [ownerId], references: [id])
+  syllabusUrl String?
+  // Set only for teacher-owned subjects; students use it to enroll.
+  joinCode    String?  @unique
+  createdAt   DateTime @default(now())
+  chapters    Chapter[]
+  progress    StudentProgress[]
+  enrollments Enrollment[]
+}
+
+model Enrollment {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@unique([userId, subjectId])
+  @@index([subjectId])
+}
+
+model Chapter {
+  id         String   @id @default(uuid())
+  subjectId  String
+  subject    Subject  @relation(fields: [subjectId], references: [id])
+  title      String
+  orderIndex Int
+  subtopics  Subtopic[]
+  quiz       Quiz?
+}
+
+model Subtopic {
+  id         String   @id @default(uuid())
+  chapterId  String
+  chapter    Chapter  @relation(fields: [chapterId], references: [id])
+  title      String
+  orderIndex Int
+  resources  Resource[]
+  completions SubtopicCompletion[]
+}
+
+// One row per student who has finished a subtopic.
+model SubtopicCompletion {
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subtopicId  String
+  subtopic    Subtopic @relation(fields: [subtopicId], references: [id], onDelete: Cascade)
+  completedAt DateTime @default(now())
+  @@id([userId, subtopicId])
+}
+
+model Resource {
+  id                  String         @id @default(uuid())
+  subtopicId          String?
+  subtopic            Subtopic?      @relation(fields: [subtopicId], references: [id])
+  type                ResourceType
+  title               String
+  url                 String
+  difficultyTier      DifficultyTier?
+  metadata            Json?
+  uploadedByTeacherId String?
+  uploadedByTeacher   User?          @relation("TeacherUploads", fields: [uploadedByTeacherId], references: [id])
+  isExclusive         Boolean        @default(false)
+  createdAt           DateTime       @default(now())
+}
+
+model Quiz {
+  id        String   @id @default(uuid())
+  chapterId String   @unique
+  chapter   Chapter  @relation(fields: [chapterId], references: [id])
+  createdAt DateTime @default(now())
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+}
+
+model QuizQuestion {
+  id             String         @id @default(uuid())
+  quizId         String
+  quiz           Quiz           @relation(fields: [quizId], references: [id])
+  questionText   String
+  options        Json
+  correctIndex   Int
+  difficultyTier DifficultyTier @default(AVERAGE)
+}
+
+model QuizAttempt {
+  id         String         @id @default(uuid())
+  quizId     String
+  quiz       Quiz           @relation(fields: [quizId], references: [id])
+  userId     String
+  user       User           @relation(fields: [userId], references: [id])
+  score      Int
+  tierResult DifficultyTier
+  answers    Json
+  createdAt  DateTime       @default(now())
+}
+
+model StudentProgress {
+  id              String         @id @default(uuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  subjectId       String
+  subject         Subject        @relation(fields: [subjectId], references: [id])
+  percentComplete Int            @default(0)
+  currentTier     DifficultyTier @default(AVERAGE)
+  updatedAt       DateTime       @updatedAt
+  @@unique([userId, subjectId])
+}
