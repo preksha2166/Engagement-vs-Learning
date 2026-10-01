@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Loader2, LogOut, MessageCircle, PlayCircle, Sparkles, Trash2, Trophy, User } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { SmartQuizModal, type QuizResult } from "@/components/SmartQuizModal";
 import { JoinClassForm } from "@/components/JoinClassForm";
 import {
   fetchDashboardSubjects,
@@ -116,7 +115,6 @@ export default function StudentDashboardPage() {
     useState<ActiveSubtopicRef | null>(null);
   const [activeTab, setActiveTab] = useState<LearningTab>("Videos");
   const [aiChatOpen, setAiChatOpen] = useState(false);
-  const [quizOpen, setQuizOpen] = useState(false);
   const [markingDone, setMarkingDone] = useState(false);
   const [aiMessage, setAiMessage] = useState("");  const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiIsSending, setAiIsSending] = useState(false);
@@ -235,11 +233,6 @@ export default function StudentDashboardPage() {
   };
 
   const isCurrentSubtopicCompleted = currentSubtopicDetails?.subtopic.completed;
-
-  const handleQuizComplete = (_result: QuizResult) => {
-    setQuizOpen(false);
-    void invalidateStudentDashboard(queryClient);
-  };
 
   const currentSubtopicLevel = userProfile?.currentTier
     ? {
@@ -884,19 +877,17 @@ export default function StudentDashboardPage() {
                       {activeTab === "Practice" && (
                         <div className="space-y-3">
                           <p>
-                            Generate focused practice for this topic, tuned to
-                            your syllabus and upcoming assessments.
+                            Test yourself with a quiz on this chapter, generated
+                            from your syllabus and scored to set your level.
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuizOpen(true);
-                            }}
-                            disabled={!currentSubtopicDetails}
-                            className="btn-primary inline-flex items-center gap-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <span>Start quick quiz</span>
-                          </button>
+                          {currentSubtopicDetails.subject.dbId && (
+                            <Link
+                              href={`/student/subject/${currentSubtopicDetails.subject.dbId}/chapter/${currentSubtopicDetails.chapter.id}/quiz`}
+                              className="btn-primary inline-flex items-center gap-2 text-xs"
+                            >
+                              <span>Take the chapter quiz</span>
+                            </Link>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1005,15 +996,6 @@ export default function StudentDashboardPage() {
           </div>
         )}
       </div>
-      {currentSubtopicDetails && (
-        <SmartQuizModal
-          open={quizOpen}
-          onClose={() => setQuizOpen(false)}
-          subjectName={currentSubtopicDetails.subject.name}
-          subtopicTitle={currentSubtopicDetails.subtopic.title}
-          onComplete={handleQuizComplete}
-        />
-      )}
     </div>
   );
 }
