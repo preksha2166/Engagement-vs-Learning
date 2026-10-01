@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
+import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
 import {
   QuizGenerationResultSchema,
   type QuizGenerationResult,
@@ -235,6 +237,11 @@ export async function POST(req: NextRequest) {
     const subjectName = chapter.subject.name;
 
     // ── 3b. Call Gemini + validate with Zod (retry once on failure) ─────
+    const retryAfter = checkRateLimit("generateQuiz", currentUser.id);
+    if (retryAfter !== null) {
+      return tooManyRequests(retryAfter);
+    }
+
     let parsed: QuizGenerationResult;
     try {
       parsed = await generateWithRetry(subtopicTitles, subjectName);
@@ -271,9 +278,6 @@ export async function POST(req: NextRequest) {
     // ── 5. Return the quiz with its questions ──────────────────────────
     return NextResponse.json({ quiz }, { status: 201 });
   } catch (err: unknown) {
-    console.error("[generate-quiz] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("generate-quiz", err);
   }
 }

@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+/**
+ * True only for http(s) links, which are safe to render as an href.
+ * `z.string().url()` also accepts schemes like `javascript:` and `data:`,
+ * so AI-suggested links must pass this before being stored or shown.
+ */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export const WebsiteLinksSchema = z.object({
   websites: z.array(
     z.object({

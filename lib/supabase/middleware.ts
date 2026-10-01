@@ -30,10 +30,12 @@ export function createMiddlewareClient(request: NextRequest) {
 
 export type UserRole = "STUDENT" | "TEACHER";
 
+// Reads app_metadata, which only the server (service role) can set.
+// user_metadata must not be trusted: users can edit it themselves.
 export function getRoleFromUser(user: {
-  user_metadata?: Record<string, unknown>;
+  app_metadata?: Record<string, unknown>;
 }): UserRole | null {
-  const role = user.user_metadata?.role;
+  const role = user.app_metadata?.role;
   if (role === "STUDENT" || role === "TEACHER") {
     return role;
   }

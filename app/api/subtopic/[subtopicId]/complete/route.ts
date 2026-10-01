@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
 import {
   computeSubjectPercentComplete,
@@ -73,9 +74,6 @@ export async function PATCH(
 
     return NextResponse.json({ completed: true }, { status: 200 });
   } catch (err: unknown) {
-    console.error("[subtopic/complete] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("subtopic/complete", err);
   }
 }

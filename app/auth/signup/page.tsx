@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { UserPlus, Mail, Lock, User, GraduationCap, Building2 } from "lucide-react";
+import { UserPlus, Mail, Lock, User, GraduationCap, Building2, KeyRound } from "lucide-react";
 
 export default function SignupPage() {
   const [formData, setFormData] = useState({
@@ -16,7 +16,8 @@ export default function SignupPage() {
     yearOfStudy: "",
     branch: "",
     collegeName: "",
-    role: "STUDENT"
+    role: "STUDENT",
+    teacherCode: ""
   });
   
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +265,30 @@ export default function SignupPage() {
                   <option value="IT">IT</option>
                   <option value="Other">Other</option>
                 </select>
+              </div>
+            </div>
+          )}
+
+          {formData.role === "TEACHER" && (
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1" htmlFor="teacherCode">
+                Teacher Access Code
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <KeyRound className="h-5 w-5 text-slate-500" />
+                </div>
+                <input
+                  id="teacherCode"
+                  name="teacherCode"
+                  type="password"
+                  required
+                  autoComplete="off"
+                  value={formData.teacherCode}
+                  onChange={handleChange}
+                  className="w-full rounded-lg border border-slate-700/70 bg-slate-900/60 pl-10 pr-3 py-2 text-sm text-softWhite placeholder:text-slate-500 focus:border-indigoSoft focus:outline-none focus:ring-1 focus:ring-indigoSoft"
+                  placeholder="Provided by your administrator"
+                />
               </div>
             </div>
           )}

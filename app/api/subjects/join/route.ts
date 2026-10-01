@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { normalizeJoinCode } from "@/lib/access";
 import {
   computeSubjectPercentComplete,
@@ -71,9 +72,6 @@ export async function POST(req: NextRequest) {
       { status: 200 },
     );
   } catch (err: unknown) {
-    console.error("[subjects/join] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("subjects/join", err);
   }
 }

@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, DifficultyTier, ResourceType } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
+import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
 import {
   WebsiteLinksSchema,
   PdfLinksSchema,
+  isHttpUrl,
   type ResourceMetadata,
   type CuratedVideo,
   type CuratedPdf,
@@ -209,6 +212,9 @@ async function callGemini(systemPrompt: string): Promise<string> {
 }
 
 function isAllowedWebsiteUrl(url: string): boolean {
+  // Check the scheme too: `javascript://geeksforgeeks.org/...` has an
+  // allowed hostname.
+  if (!isHttpUrl(url)) return false;
   try {
     const hostname = new URL(url).hostname.replace(/^www\./, "");
     return ALLOWED_WEBSITE_DOMAINS.some(
@@ -254,7 +260,7 @@ Only real, publicly accessible PDF URLs from reputable educational sources.`;
     throw new Error("Gemini PDF response failed validation");
   }
 
-  return parsed.data.pdfs.slice(0, 3);
+  return parsed.data.pdfs.filter((pdf) => isHttpUrl(pdf.url)).slice(0, 3);
 }
 
 // ─── Route handler ───────────────────────────────────────────────────────────
@@ -359,6 +365,19 @@ export async function GET(req: NextRequest) {
     let videos = cachedVideos;
     let websites = cachedWebsites;
     let pdfs = teacherPdfs.length > 0 ? teacherPdfs : cachedGeminiPdfs;
+
+    // Only rate-limit requests that will call YouTube/Gemini; cache hits are free.
+    const needsExternalFetch =
+      cachedVideos.length < CACHED_VIDEO_THRESHOLD ||
+      cachedWebsites.length < CACHED_WEBSITE_THRESHOLD ||
+      (teacherPdfs.length === 0 &&
+        cachedGeminiPdfs.length < CACHED_PDF_THRESHOLD);
+    if (needsExternalFetch) {
+      const retryAfter = checkRateLimit("curateResources", currentUser.id);
+      if (retryAfter !== null) {
+        return tooManyRequests(retryAfter);
+      }
+    }
 
     // ── YouTube (only if cache miss) ───────────────────────────────────
     if (cachedVideos.length < CACHED_VIDEO_THRESHOLD) {
@@ -483,9 +502,6 @@ export async function GET(req: NextRequest) {
       { status: 200 },
     );
   } catch (err: unknown) {
-    console.error("[curate-resources] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("curate-resources", err);
   }
 }

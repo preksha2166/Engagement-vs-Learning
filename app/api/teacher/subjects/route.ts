@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 
 // ─── Route handler ───────────────────────────────────────────────────────────
 
@@ -45,9 +46,6 @@ export async function GET() {
       { status: 200 },
     );
   } catch (err: unknown) {
-    console.error("[teacher/subjects] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("teacher/subjects", err);
   }
 }

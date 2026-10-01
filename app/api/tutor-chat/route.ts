@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { prisma, DifficultyTier } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
+import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -49,6 +51,46 @@ interface ConversationMessage {
   parts: { text: string }[];
 }
 
+// ─── Request size limits ─────────────────────────────────────────────────────
+
+const MAX_MESSAGE_CHARS = 4_000;
+const MAX_HISTORY_MESSAGES = 20;
+const MAX_HISTORY_CHARS = 24_000;
+
+/**
+ * Keeps only well-formed messages, then the most recent ones that fit the
+ * message and character budgets, so the client can't inflate the prompt.
+ */
+function trimHistory(history: unknown): ConversationMessage[] {
+  if (!Array.isArray(history)) return [];
+
+  const valid: ConversationMessage[] = [];
+  for (const msg of history as Partial<ConversationMessage>[]) {
+    if (
+      (msg?.role === "user" || msg?.role === "model") &&
+      Array.isArray(msg.parts) &&
+      msg.parts.length > 0
+    ) {
+      const text = msg.parts
+        .map((p) => (typeof p?.text === "string" ? p.text : ""))
+        .join("")
+        .slice(0, MAX_MESSAGE_CHARS);
+      valid.push({ role: msg.role, parts: [{ text }] });
+    }
+  }
+
+  const kept: ConversationMessage[] = [];
+  let chars = 0;
+  for (let i = valid.length - 1; i >= 0; i--) {
+    chars += valid[i].parts[0].text.length;
+    if (kept.length >= MAX_HISTORY_MESSAGES || chars > MAX_HISTORY_CHARS) break;
+    kept.unshift(valid[i]);
+  }
+  // Trimming can cut a turn in half; the conversation should open with the user.
+  while (kept[0]?.role === "model") kept.shift();
+  return kept;
+}
+
 // ─── Route handler ───────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
@@ -78,6 +120,18 @@ export async function POST(req: NextRequest) {
 
     if (!message || typeof message !== "string" || !message.trim()) {
       return jsonError("Missing or empty 'message'.", 400);
+    }
+
+    if (message.length > MAX_MESSAGE_CHARS) {
+      return jsonError(
+        `Message is too long (max ${MAX_MESSAGE_CHARS} characters).`,
+        400,
+      );
+    }
+
+    const retryAfter = checkRateLimit("tutorChat", userId);
+    if (retryAfter !== null) {
+      return tooManyRequests(retryAfter);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -147,24 +201,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Build the conversation contents for Gemini
-    const contents: ConversationMessage[] = [];
-
-    // Include prior conversation history if provided
-    if (Array.isArray(conversationHistory)) {
-      for (const msg of conversationHistory) {
-        if (
-          msg.role &&
-          (msg.role === "user" || msg.role === "model") &&
-          Array.isArray(msg.parts) &&
-          msg.parts.length > 0
-        ) {
-          contents.push({
-            role: msg.role,
-            parts: msg.parts.map((p) => ({ text: p.text ?? "" })),
-          });
-        }
-      }
-    }
+    const contents: ConversationMessage[] = trimHistory(conversationHistory);
 
     // Append the current user message
     contents.push({
@@ -189,7 +226,7 @@ export async function POST(req: NextRequest) {
       const errorBody = await geminiResponse.text();
       console.error("[tutor-chat] Gemini API error:", errorBody.slice(0, 500));
       return jsonError(
-        `Gemini API error (${geminiResponse.status}): ${errorBody.slice(0, 200)}`,
+        "The AI tutor is unavailable right now. Please try again.",
         502,
       );
     }
@@ -283,10 +320,7 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err: unknown) {
-    console.error("[tutor-chat] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return jsonError(message, 500);
+    return internalError("tutor-chat", err);
   }
 }
 

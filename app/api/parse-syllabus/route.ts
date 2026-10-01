@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { PDFParse } from "pdf-parse";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { generateJoinCode } from "@/lib/access";
 import {
   SyllabusParseResultSchema,
@@ -204,10 +205,57 @@ async function persistWithJoinCode(
   }
 }
 
+// ─── Upload limits ───────────────────────────────────────────────────────────
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10 MB
+const FORM_OVERHEAD_BYTES = 64 * 1024; // multipart boundaries + subject name
+const MAX_SYLLABUS_CHARS = 60_000;
+const MAX_SUBJECT_NAME_CHARS = 120;
+const MAX_SUBJECTS_PER_DAY = 15;
+
+function pdfTooLarge() {
+  return NextResponse.json(
+    { error: "PDF is too large (max 10 MB)." },
+    { status: 413 },
+  );
+}
+
 // ─── Route handler ───────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
   try {
+    // 0. Authenticate and enforce limits before reading the upload
+    let currentUser;
+    try {
+      currentUser = await requireUser();
+    } catch (err) {
+      if (err instanceof AuthError) {
+        return NextResponse.json({ error: err.message }, { status: 401 });
+      }
+      throw err;
+    }
+    const ownerId = currentUser.id;
+
+    const contentLength = Number(req.headers.get("content-length") ?? 0);
+    if (contentLength > MAX_PDF_BYTES + FORM_OVERHEAD_BYTES) {
+      return pdfTooLarge();
+    }
+
+    const subjectsToday = await prisma.subject.count({
+      where: {
+        ownerId,
+        createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+    });
+    if (subjectsToday >= MAX_SUBJECTS_PER_DAY) {
+      return NextResponse.json(
+        {
+          error: `You can upload up to ${MAX_SUBJECTS_PER_DAY} syllabi per day. Please try again tomorrow.`,
+        },
+        { status: 429 },
+      );
+    }
+
     // 1. Parse multipart form data
     const formData = await req.formData();
     const file = formData.get("file");
@@ -227,22 +275,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let currentUser;
-    try {
-      currentUser = await requireUser();
-    } catch (err) {
-      if (err instanceof AuthError) {
-        return NextResponse.json({ error: err.message }, { status: 401 });
-      }
-      throw err;
+    if (subjectName.trim().length > MAX_SUBJECT_NAME_CHARS) {
+      return NextResponse.json(
+        {
+          error: `Subject name is too long (max ${MAX_SUBJECT_NAME_CHARS} characters).`,
+        },
+        { status: 400 },
+      );
     }
-    const ownerId = currentUser.id;
 
     if (file.type !== "application/pdf") {
       return NextResponse.json(
         { error: "Only PDF files are supported." },
         { status: 400 },
       );
+    }
+
+    if (file.size > MAX_PDF_BYTES) {
+      return pdfTooLarge();
     }
 
     // 2. Extract text from PDF using pdf-parse v2
@@ -262,9 +312,12 @@ export async function POST(req: NextRequest) {
     }
 
     // 3 & 4 & 5. Call Gemini, validate with Zod, retry once on failure
+    // A syllabus fits well within this; anything longer is cut, not sent whole.
+    const syllabusText = extractedText.slice(0, MAX_SYLLABUS_CHARS);
+
     let parsed: SyllabusParseResult;
     try {
-      parsed = await parseWithRetry(extractedText);
+      parsed = await parseWithRetry(syllabusText);
     } catch (err) {
       if (err instanceof ValidationError) {
         return NextResponse.json(
@@ -300,9 +353,6 @@ export async function POST(req: NextRequest) {
     // 7. Return the created subject with its full chapter/subtopic tree
     return NextResponse.json({ subject }, { status: 201 });
   } catch (err: unknown) {
-    console.error("[parse-syllabus] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("parse-syllabus", err);
   }
 }

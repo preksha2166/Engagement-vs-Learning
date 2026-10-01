@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, DifficultyTier } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
+import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
 import { computeSubjectPercentComplete, upsertSubjectProgress } from "@/lib/progress";
 
@@ -197,10 +198,7 @@ export async function POST(req: NextRequest) {
       { status: 200 },
     );
   } catch (err: unknown) {
-    console.error("[quiz/submit] Unhandled error:", err);
-    const message =
-      err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return internalError("quiz/submit", err);
   }
 }
 
