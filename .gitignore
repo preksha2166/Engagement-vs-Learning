@@ -48,3 +48,4 @@ __pycache__/
 *.pyc
 research/outputs/log_*.txt
 research/outputs/seeds/*/log.txt
+social_posts/
