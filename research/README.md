@@ -20,6 +20,8 @@ No raw data is included in this repository. Download the datasets yourself:
 
 Put them in a data folder (default `~/aitutor_research_data`, or set `RESEARCH_DATA_ROOT`) laid out as `ednet_kt3.zip`, `ednet_content/contents/*.csv` and `oulad/*.csv`. Then create an environment with `pip install -r requirements.txt` and set `PYTHON` to its interpreter.
 
+**Licences.** The code is released under the MIT licence (see `LICENSE` at the repository root). The MIT licence covers the code only. It grants no rights under the related patent application, and data-derived files follow the dataset licences below.
+
 **Data licences.** EdNet is CC BY-NC 4.0 (Choi et al., 2020) and OULAD is CC BY 4.0 (Kuzilek et al., 2017). The aggregate tables in `outputs/` and the 240-decision sample in `demo/data.js` are derived from them. They are shared with attribution for non-commercial research use under those licences.
 
 ## Pipeline

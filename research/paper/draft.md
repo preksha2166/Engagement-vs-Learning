@@ -24,7 +24,7 @@ The choice of learning proxy, more than the choice of recommender, determines ho
 ---
 
 ## 1. Introduction
-Recommenders in education inherit e-commerce objectives: predict the next click, keep learners on the platform. Relevance metrics dominate the evaluation literature, and fewer than half of educational-recommender studies optimise a learning outcome. Engagement is a plausible *precondition* of learning, not learning itself. A system can keep students busy with comfortable material that teaches little. How large this tension is in practice, and how to measure it without a randomised trial, is unresolved.
+Recommenders in education inherit e-commerce objectives: predict the next click, keep learners on the platform. Rating-based relevance is the most common target metric, and fewer than half of educational-recommender studies optimise a learning outcome (Askarbekuly & Luković, 2024). Engagement is a plausible *precondition* of learning, not learning itself. A system can keep students busy with comfortable material that teaches little. How large this tension is in practice, and how to measure it without a randomised trial, is unresolved.
 
 We study the question on the hybrid recommender of our tutor-system patent (Indian complete specification, filed 28 June 2025). Its ranking is driven by interaction counts, time spent and recency, which are engagement signals. It also adjusts difficulty by quiz-score level, which makes it a natural test case.
 
@@ -43,9 +43,9 @@ We study the question on the hybrid recommender of our tutor-system patent (Indi
 
 ## 2. Related work
 **Engagement vs learning.**
-- An RCT of personalised story recommendations raised engagement by more than 60% without measuring learning (arXiv 2208.13940).
-- OBER (arXiv 2509.18186) found collaborative filtering maximised retention but not mastery in one app.
-- Bandits rewarded by skill gain have been proposed (arXiv 2602.04347).
+- In an RCT on a children's reading app, personalised recommendations increased consumption of personalised content by about 60% and overall usage by 14%. The outcomes were usage, not learning (Agrawal et al., 2022).
+- OBER ran a two-week randomised split test with over 5,700 learners. Collaborative filtering maximised retention, while a fixed expert trajectory achieved the highest mastery (Askarbekuly et al., 2025).
+- Contextual Thompson sampling rewarded by estimated skill gain has been evaluated on logs from a mathematics tutoring platform (De Kerpel et al., 2026).
 
 **Offline instructional policies.**
 - Girard et al. (arXiv 2606.23015) learn tutoring policies offline as continuous contextual bandits on a Rasch scale, with a challenge-oriented reward.
@@ -298,6 +298,38 @@ A faithfully reproduced, patented hybrid tutor recommender behaves like its lear
 - Data: EdNet (CC BY-NC 4.0), OULAD (CC BY 4.0).
 - Raw LLM responses are logged in `DATA_ROOT/processed/llm_raw_*.jsonl`.
 - Hardware: 16-core CPU laptop, no GPU. The full pipeline takes about 45 minutes, excluding LLM calls.
+
+---
+## References
+All entries were checked against their source (arXiv, ACL Anthology, NSF PAR or Crossref) on 25 December 2026.
+
+- Adak, S., Hazra, R., Mukherjee, K., Bose, D., et al. (2026). Do LLM tutors actually teach? A process-centered synthesis of the tutoring loop. arXiv:2610.15692.
+- Agrawal, K., Athey, S., Kanodia, A., & Palikot, E. (2022). Personalized recommendations in EdTech: Evidence from a randomized controlled trial. arXiv:2208.13940.
+- Askarbekuly, N., & Luković, I. (2024). Learning outcomes, assessment, and evaluation in educational recommender systems: A systematic review. arXiv:2407.09500.
+- Askarbekuly, N., Fayzrakhmanov, T., Babarogić, S., & Luković, I. (2025). An outcome-based educational recommender system. arXiv:2509.18186.
+- Borchers, C., & Shou, T. (2025). Can large language models match tutoring system adaptivity? A benchmarking study. arXiv:2504.05570.
+- Chernozhukov, V., Chetverikov, D., Demirer, M., Duflo, E., Hansen, C., Newey, W., & Robins, J. (2018). Double/debiased machine learning for treatment and structural parameters. *The Econometrics Journal*, 21(1). doi:10.1111/ectj.12097.
+- Choi, Y., Lee, Y., Shin, D., Cho, J., et al. (2020). EdNet: A large-scale hierarchical dataset in education. In *Artificial Intelligence in Education* (LNCS). doi:10.1007/978-3-030-52240-7_13.
+- De Kerpel, L., Thuy, A., & Benoit, D. F. (2026). A bandit-based approach to educational recommender systems: Contextual Thompson sampling for learner skill gain optimization. arXiv:2602.04347.
+- Do, H., Sonkar, S., & Sachan, M. (2026). Simulating students or sycophantic problem solving? On misconception faithfulness of LLM simulators. arXiv:2605.12748.
+- Duan, Z., Yuan, H., & Liu, R. (2026). RAG-KT: Cross-platform explainable knowledge tracing with multi-view fusion retrieval generation. arXiv:2604.10960.
+- Dudík, M., Langford, J., & Li, L. (2011). Doubly robust policy evaluation and learning. *ICML*. arXiv:1103.4601.
+- Fu, X., Wang, S., Gao, Y., Li, X., et al. (2026). Towards LLM-empowered knowledge tracing via LLM-student hierarchical behavior alignment in hyperbolic space (L-HAKT). arXiv:2602.22879.
+- Fujimoto, S., Meger, D., & Precup, D. (2019). Off-policy deep reinforcement learning without exploration. *ICML*. arXiv:1812.02900.
+- Girard, S., Minn, S., Bouzeghoub, A., & Vie, J.-J. (2026). Counterfactual learning of new adaptive instructional policies using logged data. arXiv:2606.23015.
+- Horvitz, D. G., & Thompson, D. J. (1952). A generalization of sampling without replacement from a finite universe. *Journal of the American Statistical Association*, 47(260). doi:10.1080/01621459.1952.10483446.
+- Koren, Y., Bell, R., & Volinsky, C. (2009). Matrix factorization techniques for recommender systems. *Computer*, 42(8). doi:10.1109/MC.2009.263.
+- Kuzilek, J., Hlosta, M., & Zdrahal, Z. (2017). Open University Learning Analytics dataset. *Scientific Data*, 4, 170171. doi:10.1038/sdata.2017.171.
+- Lee, U., Kim, J. Y., Ju, R., Jung, M., et al. (2026). A training-free large reasoning model-based knowledge tracing framework for unified prediction and prescription (Thinking-KT). arXiv:2601.01708.
+- LLM-KT: Enhancing large language models with knowledge tracing via multi-level plug-and-play alignment. (2026). *Findings of ACL 2026*. aclanthology.org/2026.findings-acl.1781.
+- Pashler, H., McDaniel, M., Rohrer, D., & Bjork, R. (2008). Learning styles: Concepts and evidence. *Psychological Science in the Public Interest*, 9(3). doi:10.1111/j.1539-6053.2009.01038.x.
+- Pavlik, P. I., Cen, H., & Koedinger, K. R. (2009). Performance factors analysis: A new alternative to knowledge tracing. In *AIED 2009*. doi:10.3233/978-1-60750-028-5-531.
+- Piech, C., Spencer, J., Huang, J., Ganguli, S., et al. (2015). Deep knowledge tracing. *NeurIPS*. arXiv:1506.05908.
+- Salton, G., & Buckley, C. (1988). Term-weighting approaches in automatic text retrieval. *Information Processing & Management*, 24(5). doi:10.1016/0306-4573(88)90021-0.
+- Scarlatos, A., Lee, J., Woodhead, S., & Lan, A. (2026). Simulated students in tutoring dialogues: Substance or illusion? arXiv:2601.04025.
+- Schmucker, R., Pachapurkar, N., Bala, S., Shah, M., et al. (2025). Learning to optimize feedback for one million students: Insights from multi-armed and contextual bandits in large-scale online tutoring. arXiv:2508.00270.
+- Swaminathan, A., & Joachims, T. (2015). The self-normalized estimator for counterfactual learning. *NeurIPS*.
+- "Get a head start: On-demand pedagogical policy selection in intelligent tutoring." NSF Public Access Repository, record 10570149.
 
 ---
 ## Appendix A. Patent claim elements and their implementation
