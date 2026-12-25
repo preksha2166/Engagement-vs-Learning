@@ -56,7 +56,7 @@ Further scripts:
 - **Evaluation:** behaviour and outcome models are cross-fitted within test users, which are disjoint from policy-learning users. The headline estimator is DR with importance weights clipped at 20, chosen on the semi-synthetic benchmark. 95% CIs come from a user-cluster bootstrap.
 
 ## Interactive demo
-Open `demo/index.html` in a browser. It is a self-contained page that reads `demo/data.js`: pick a real test student, slide between engagement and learning, and switch between immediate and 24-hour learning.
+Live at **https://preksha2166.github.io/Engagement-vs-Learning/**, with the paper at `/paper.html`. Or open `demo/index.html` locally. It is a self-contained page that reads `demo/data.js`: pick a real test student, slide between engagement and learning, and switch between immediate and 24-hour learning.
 
 ## Write-up
 - `paper/draft.md` (also `paper/paper.html`): the full paper draft. All numbers trace to `outputs/results_tables.md`.

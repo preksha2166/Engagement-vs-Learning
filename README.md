@@ -8,7 +8,7 @@
 > - Within practice, easy questions buy engagement at a learning cost.
 > - The findings replicate across 3 learner samples.
 >
-> Code, figures and an interactive demo are in [`research/`](research/README.md).
+> **[Interactive demo](https://preksha2166.github.io/Engagement-vs-Learning/)** · [Paper](https://preksha2166.github.io/Engagement-vs-Learning/paper.html) · Code, figures and tables in [`research/`](research/README.md).
 
 AI Tutor is a modern LMS built for the AI era. It transforms static syllabi (PDFs) into dynamic, multi-level learning paths using Gemini 3 Flash.
 

@@ -70,6 +70,7 @@ button.nav{min-height:44px;min-width:44px;border:1px solid var(--line);border-ra
 .chart text{font:13px Inter,sans-serif;fill:var(--sub)}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--sub);margin-top:8px}
 .foot{border-top:1px solid var(--line)}
+.foot a{color:var(--green);font-weight:500}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .25s,left .25s}}
 </style>
@@ -133,6 +134,9 @@ button.nav{min-height:44px;min-width:44px;border:1px solid var(--line);border-ra
 <p class="sub">Frontier values are clipped doubly-robust estimates over <span id="nt"></span> test decisions; 95% intervals are in the paper. Per-student bars are model estimates for that one student and are noisy. Learning is correctness on the next same-concept answer minus what an independent model expected beforehand.</p></div>
 <div><h3>What this does not show</h3>
 <p class="sub">These are offline estimates from logs, not a classroom trial. Lecture gains are largest immediately after the lecture and shrink about eightfold a day later. Shown: a random 240 of the test students, 80 per level.</p></div>
+<div><h3>Read more</h3>
+<p class="sub"><a href="https://preksha2166.github.io/Engagement-vs-Learning/paper.html">Full paper draft</a>, with methods, intervals, robustness checks and limitations.</p>
+<p class="sub"><a href="https://github.com/preksha2166/Engagement-vs-Learning">Code and data pipeline on GitHub</a>. Data: EdNet (CC BY-NC 4.0) and OULAD (CC BY 4.0).</p></div>
 </div>
 </section>
 </main>
