@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { UserPlus, Mail, Lock, User, GraduationCap, Building2, KeyRound } from "lucide-react";
+import { UserPlus, Mail, Lock, User, Building2, KeyRound } from "lucide-react";
 
 export default function SignupPage() {
   const [formData, setFormData] = useState({
@@ -72,8 +72,8 @@ export default function SignupPage() {
       } else {
         router.push("/teacher/dashboard");
       }
-    } catch (err: any) {
-      setError(err.message || "An error occurred during signup");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "An error occurred during signup");
     } finally {
       setIsLoading(false);
     }

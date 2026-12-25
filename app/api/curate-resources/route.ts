@@ -4,6 +4,8 @@ import { requireUser, AuthError } from "@/lib/auth";
 import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
 import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { generateJson } from "@/lib/gemini";
+import { parseWithSchema } from "@/lib/ai-json";
 import {
   WebsiteLinksSchema,
   PdfLinksSchema,
@@ -17,9 +19,6 @@ import {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3/search";
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_API_BASE =
-  "https://generativelanguage.googleapis.com/v1beta/models";
 
 const CACHED_VIDEO_THRESHOLD = 3;
 const CACHED_WEBSITE_THRESHOLD = 3;
@@ -147,7 +146,9 @@ async function searchYouTube(
     key: apiKey,
   });
 
-  const response = await fetch(`${YOUTUBE_API_BASE}?${params.toString()}`);
+  const response = await fetch(`${YOUTUBE_API_BASE}?${params.toString()}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
 
   if (!response.ok) {
     const errorBody = await response.text();
@@ -167,48 +168,8 @@ async function searchYouTube(
 
 // ─── Gemini helper ───────────────────────────────────────────────────────────
 
-async function callGemini(systemPrompt: string): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
-
-  const url = `${GEMINI_API_BASE}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      generationConfig: {
-        responseMimeType: "application/json",
-      },
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: "Return the JSON now." }],
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Gemini API error (${response.status}): ${errorBody.slice(0, 500)}`,
-    );
-  }
-
-  const data = await response.json();
-  const textContent = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!textContent) {
-    throw new Error("Gemini returned an empty or malformed response");
-  }
-
-  return textContent;
+function callGemini(systemPrompt: string): Promise<string> {
+  return generateJson({ systemPrompt, userText: "Return the JSON now." });
 }
 
 function isAllowedWebsiteUrl(url: string): boolean {
@@ -233,16 +194,13 @@ async function fetchWebsitesFromGemini(
 Return ONLY JSON: { "websites": [{ "title": "string", "url": "string", "description": "string" }] }
 Only real URLs from GeeksforGeeks, Khan Academy, NPTEL, Wikipedia, W3Schools, MIT OpenCourseWare.`;
 
-  const raw = await callGemini(prompt);
-  const json = JSON.parse(raw) as unknown;
-  const parsed = WebsiteLinksSchema.safeParse(json);
+  const parsed = parseWithSchema(await callGemini(prompt), WebsiteLinksSchema);
   if (!parsed.success) {
-    throw new Error("Gemini website response failed validation");
+    throw new Error(`Gemini website response failed validation: ${parsed.error}`);
   }
 
-  return parsed.data.websites
-    .filter((site) => isAllowedWebsiteUrl(site.url))
-    .slice(0, CACHED_WEBSITE_THRESHOLD);
+  // The caller trims to the cache size after skipping already-cached links.
+  return parsed.data.websites.filter((site) => isAllowedWebsiteUrl(site.url));
 }
 
 async function fetchPdfsFromGemini(
@@ -253,11 +211,9 @@ async function fetchPdfsFromGemini(
 Return ONLY JSON: { "pdfs": [{ "title": "string", "url": "string", "source": "string" }] }
 Only real, publicly accessible PDF URLs from reputable educational sources.`;
 
-  const raw = await callGemini(prompt);
-  const json = JSON.parse(raw) as unknown;
-  const parsed = PdfLinksSchema.safeParse(json);
+  const parsed = parseWithSchema(await callGemini(prompt), PdfLinksSchema);
   if (!parsed.success) {
-    throw new Error("Gemini PDF response failed validation");
+    throw new Error(`Gemini PDF response failed validation: ${parsed.error}`);
   }
 
   return parsed.data.pdfs.filter((pdf) => isHttpUrl(pdf.url)).slice(0, 3);
@@ -379,29 +335,33 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // ── YouTube (only if cache miss) ───────────────────────────────────
-    if (cachedVideos.length < CACHED_VIDEO_THRESHOLD) {
+    // ── Fill cache misses in parallel. Each source fails independently:
+    // a YouTube or Gemini outage still returns whatever is cached.
+    const knownUrls = new Set(
+      [...cachedVideos, ...cachedWebsites, ...cachedGeminiPdfs].map((r) => r.url),
+    );
+    const isNew = (url: string) => {
+      if (knownUrls.has(url)) return false;
+      knownUrls.add(url);
+      return true;
+    };
+
+    const fetchVideos = async () => {
+      if (cachedVideos.length >= CACHED_VIDEO_THRESHOLD) return [];
       const apiKey = process.env.YOUTUBE_API_KEY;
-      if (!apiKey) {
-        return NextResponse.json(
-          { error: "YOUTUBE_API_KEY is not configured." },
-          { status: 500 },
-        );
-      }
+      if (!apiKey) throw new Error("YOUTUBE_API_KEY is not configured");
 
-      const tierKeyword = TIER_KEYWORDS[validTier];
-      const query = `${subtopicTitle} ${subjectName} ${tierKeyword}`;
-      const needed = CACHED_VIDEO_THRESHOLD - cachedVideos.length;
+      const query = `${subtopicTitle} ${subjectName} ${TIER_KEYWORDS[validTier]}`;
+      // Ask for extra results so already-cached videos can be skipped.
+      const results = await searchYouTube(query, apiKey, CACHED_VIDEO_THRESHOLD + 2);
+      const fresh = results
+        .filter((item) => item.id.videoId)
+        .filter((item) => isNew(`https://www.youtube.com/watch?v=${item.id.videoId}`))
+        .slice(0, CACHED_VIDEO_THRESHOLD - cachedVideos.length);
 
-      const youtubeResults = await searchYouTube(query, apiKey, needed);
-
-      const newVideos = await Promise.all(
-        youtubeResults.map((item) => {
+      return Promise.all(
+        fresh.map((item) => {
           const videoId = item.id.videoId;
-          const thumbnail =
-            item.snippet.thumbnails?.medium?.url ??
-            `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
-
           return prisma.resource.create({
             data: {
               subtopicId,
@@ -412,83 +372,90 @@ export async function GET(req: NextRequest) {
               metadata: {
                 videoId,
                 channelTitle: item.snippet.channelTitle,
-                thumbnail,
+                thumbnail:
+                  item.snippet.thumbnails?.medium?.url ??
+                  `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`,
               },
             },
           });
         }),
       );
+    };
 
-      videos = [...cachedVideos, ...newVideos].slice(0, CACHED_VIDEO_THRESHOLD);
-    }
+    const fetchWebsites = async () => {
+      if (cachedWebsites.length >= CACHED_WEBSITE_THRESHOLD) return [];
+      const results = await fetchWebsitesFromGemini(subtopicTitle, subjectName);
+      return Promise.all(
+        results
+          .filter((site) => isNew(site.url))
+          .slice(0, CACHED_WEBSITE_THRESHOLD - cachedWebsites.length)
+          .map((site) =>
+            prisma.resource.create({
+              data: {
+                subtopicId,
+                type: ResourceType.WEBSITE,
+                title: site.title,
+                url: site.url,
+                difficultyTier: validTier,
+                metadata: { description: site.description },
+              },
+            }),
+          ),
+      );
+    };
 
-    // ── Gemini websites (only if cache miss) ───────────────────────────
-    if (cachedWebsites.length < CACHED_WEBSITE_THRESHOLD) {
-      const geminiKey = process.env.GEMINI_API_KEY;
-      if (!geminiKey) {
-        return NextResponse.json(
-          { error: "GEMINI_API_KEY is not configured." },
-          { status: 500 },
-        );
+    // Teacher PDFs take priority; AI suggestions only fill in when none exist.
+    const fetchPdfs = async () => {
+      if (
+        teacherPdfs.length > 0 ||
+        cachedGeminiPdfs.length >= CACHED_PDF_THRESHOLD
+      ) {
+        return [];
       }
-
-      const websiteResults = await fetchWebsitesFromGemini(
-        subtopicTitle,
-        subjectName,
+      const results = await fetchPdfsFromGemini(subtopicTitle, subjectName);
+      return Promise.all(
+        results
+          .filter((pdf) => isNew(pdf.url))
+          .map((pdf) =>
+            prisma.resource.create({
+              data: {
+                subtopicId,
+                type: ResourceType.PDF,
+                title: pdf.title,
+                url: pdf.url,
+                difficultyTier: validTier,
+                metadata: { source: pdf.source },
+              },
+            }),
+          ),
       );
+    };
 
-      const newWebsites = await Promise.all(
-        websiteResults.map((site) =>
-          prisma.resource.create({
-            data: {
-              subtopicId,
-              type: ResourceType.WEBSITE,
-              title: site.title,
-              url: site.url,
-              difficultyTier: validTier,
-              metadata: { description: site.description },
-            },
-          }),
-        ),
-      );
+    const [videoResult, websiteResult, pdfResult] = await Promise.allSettled([
+      fetchVideos(),
+      fetchWebsites(),
+      fetchPdfs(),
+    ]);
 
-      websites = [...cachedWebsites, ...newWebsites].slice(
-        0,
-        CACHED_WEBSITE_THRESHOLD,
-      );
-    }
+    const fulfilled = <T,>(
+      result: PromiseSettledResult<T[]>,
+      source: string,
+    ): T[] => {
+      if (result.status === "fulfilled") return result.value;
+      console.error(`[curate-resources] ${source} lookup failed:`, result.reason);
+      return [];
+    };
 
-    // ── Gemini PDF fallback (only if no teacher PDFs + cache miss) ─────
-    if (
-      teacherPdfs.length === 0 &&
-      cachedGeminiPdfs.length < CACHED_PDF_THRESHOLD
-    ) {
-      const geminiKey = process.env.GEMINI_API_KEY;
-      if (!geminiKey) {
-        return NextResponse.json(
-          { error: "GEMINI_API_KEY is not configured." },
-          { status: 500 },
-        );
-      }
-
-      const pdfResults = await fetchPdfsFromGemini(subtopicTitle, subjectName);
-
-      const newPdfs = await Promise.all(
-        pdfResults.map((pdf) =>
-          prisma.resource.create({
-            data: {
-              subtopicId,
-              type: ResourceType.PDF,
-              title: pdf.title,
-              url: pdf.url,
-              difficultyTier: validTier,
-              metadata: { source: pdf.source },
-            },
-          }),
-        ),
-      );
-
-      pdfs = [...cachedGeminiPdfs, ...newPdfs].slice(0, 3);
+    videos = [...cachedVideos, ...fulfilled(videoResult, "YouTube")].slice(
+      0,
+      CACHED_VIDEO_THRESHOLD,
+    );
+    websites = [...cachedWebsites, ...fulfilled(websiteResult, "website")].slice(
+      0,
+      CACHED_WEBSITE_THRESHOLD,
+    );
+    if (teacherPdfs.length === 0) {
+      pdfs = [...cachedGeminiPdfs, ...fulfilled(pdfResult, "PDF")].slice(0, 3);
     }
 
     return NextResponse.json(

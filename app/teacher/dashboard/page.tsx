@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -114,6 +114,36 @@ function loadResources(): TeacherResource[] {
   } catch {
     return [];
   }
+}
+
+// Saved resources live in localStorage; this small store lets components read
+// them with useSyncExternalStore (empty on the server, real data on the client).
+const NO_RESOURCES: TeacherResource[] = [];
+const resourceListeners = new Set<() => void>();
+let resourcesCache: TeacherResource[] | null = null;
+
+function subscribeResources(listener: () => void) {
+  resourceListeners.add(listener);
+  return () => {
+    resourceListeners.delete(listener);
+  };
+}
+
+function getResourcesSnapshot(): TeacherResource[] {
+  resourcesCache ??= loadResources();
+  return resourcesCache;
+}
+
+function getServerResourcesSnapshot(): TeacherResource[] {
+  return NO_RESOURCES;
+}
+
+function updateResources(
+  update: (prev: TeacherResource[]) => TeacherResource[],
+) {
+  resourcesCache = update(getResourcesSnapshot());
+  persistResources(resourcesCache);
+  resourceListeners.forEach((listener) => listener());
 }
 
 function persistResources(resources: TeacherResource[]) {
@@ -583,20 +613,17 @@ function StudentAnalytics() {
 
 
 export default function TeacherDashboardPage() {
-  const [resources, setResources] = useState<TeacherResource[]>([]);
+  const resources = useSyncExternalStore(
+    subscribeResources,
+    getResourcesSnapshot,
+    getServerResourcesSnapshot,
+  );
+  const setResources = updateResources;
   const [selectedSubjectId, setSelectedSubjectId] = useState("physics");
   const [selectedSubtopicCode, setSelectedSubtopicCode] = useState("1.1");
   const [newTitle, setNewTitle] = useState("");
   const [newFileName, setNewFileName] = useState("");
   const [uploadingFromInsight, setUploadingFromInsight] = useState(false);
-
-  useEffect(() => {
-    setResources(loadResources());
-  }, []);
-
-  useEffect(() => {
-    persistResources(resources);
-  }, [resources]);
 
   const selectedSubject = useMemo(
     () => SUBJECT_OPTIONS.find((s) => s.id === selectedSubjectId) ?? SUBJECT_OPTIONS[0],

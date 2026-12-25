@@ -4,12 +4,8 @@ import { requireUser, AuthError } from "@/lib/auth";
 import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
 import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
-
-// ─── Constants ───────────────────────────────────────────────────────────────
-
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_API_BASE =
-  "https://generativelanguage.googleapis.com/v1beta/models";
+import { streamText, type GeminiMessage } from "@/lib/gemini";
+import { MAX_MESSAGE_CHARS, trimHistory } from "@/lib/chat-history";
 
 // ─── Tier teaching guidance ──────────────────────────────────────────────────
 
@@ -44,53 +40,6 @@ If asked something outside this syllabus, answer briefly but note it is outside 
 Be conversational, not lecture-length unless explicitly asked.`;
 }
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-interface ConversationMessage {
-  role: "user" | "model";
-  parts: { text: string }[];
-}
-
-// ─── Request size limits ─────────────────────────────────────────────────────
-
-const MAX_MESSAGE_CHARS = 4_000;
-const MAX_HISTORY_MESSAGES = 20;
-const MAX_HISTORY_CHARS = 24_000;
-
-/**
- * Keeps only well-formed messages, then the most recent ones that fit the
- * message and character budgets, so the client can't inflate the prompt.
- */
-function trimHistory(history: unknown): ConversationMessage[] {
-  if (!Array.isArray(history)) return [];
-
-  const valid: ConversationMessage[] = [];
-  for (const msg of history as Partial<ConversationMessage>[]) {
-    if (
-      (msg?.role === "user" || msg?.role === "model") &&
-      Array.isArray(msg.parts) &&
-      msg.parts.length > 0
-    ) {
-      const text = msg.parts
-        .map((p) => (typeof p?.text === "string" ? p.text : ""))
-        .join("")
-        .slice(0, MAX_MESSAGE_CHARS);
-      valid.push({ role: msg.role, parts: [{ text }] });
-    }
-  }
-
-  const kept: ConversationMessage[] = [];
-  let chars = 0;
-  for (let i = valid.length - 1; i >= 0; i--) {
-    chars += valid[i].parts[0].text.length;
-    if (kept.length >= MAX_HISTORY_MESSAGES || chars > MAX_HISTORY_CHARS) break;
-    kept.unshift(valid[i]);
-  }
-  // Trimming can cut a turn in half; the conversation should open with the user.
-  while (kept[0]?.role === "model") kept.shift();
-  return kept;
-}
-
 // ─── Route handler ───────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
@@ -100,7 +49,7 @@ export async function POST(req: NextRequest) {
     const { subjectId, message, conversationHistory } = body as {
       subjectId?: string;
       message?: string;
-      conversationHistory?: ConversationMessage[];
+      conversationHistory?: GeminiMessage[];
     };
 
     let currentUser;
@@ -132,11 +81,6 @@ export async function POST(req: NextRequest) {
     const retryAfter = checkRateLimit("tutorChat", userId);
     if (retryAfter !== null) {
       return tooManyRequests(retryAfter);
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return jsonError("GEMINI_API_KEY is not configured.", 500);
     }
 
     // ── 2. Fetch subject with full chapter → subtopic tree from DB ─────
@@ -201,7 +145,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Build the conversation contents for Gemini
-    const contents: ConversationMessage[] = trimHistory(conversationHistory);
+    const contents: GeminiMessage[] = trimHistory(conversationHistory);
 
     // Append the current user message
     contents.push({
@@ -209,114 +153,22 @@ export async function POST(req: NextRequest) {
       parts: [{ text: message }],
     });
 
-    const geminiUrl = `${GEMINI_API_BASE}/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${apiKey}`;
-
-    const geminiResponse = await fetch(geminiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        contents,
-      }),
-    });
-
-    if (!geminiResponse.ok) {
-      const errorBody = await geminiResponse.text();
-      console.error("[tutor-chat] Gemini API error:", errorBody.slice(0, 500));
+    let stream: ReadableStream<Uint8Array>;
+    try {
+      stream = await streamText({ systemPrompt, contents });
+    } catch (err) {
+      console.error("[tutor-chat] Gemini request failed:", err);
       return jsonError(
         "The AI tutor is unavailable right now. Please try again.",
         502,
       );
     }
 
-    if (!geminiResponse.body) {
-      return jsonError("Gemini returned no response body.", 502);
-    }
-
-    // ── 5. Stream the response back to the client ──────────────────────
-    const geminiBody = geminiResponse.body;
-    const decoder = new TextDecoder();
-
-    const stream = new ReadableStream({
-      async start(controller) {
-        const reader = geminiBody.getReader();
-
-        try {
-          let buffer = "";
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-
-            // Process complete SSE lines from the buffer
-            const lines = buffer.split("\n");
-            // Keep the last (potentially incomplete) line in the buffer
-            buffer = lines.pop() ?? "";
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-
-              // Skip empty lines and SSE comments
-              if (!trimmed || trimmed.startsWith(":")) continue;
-
-              // Parse SSE data lines
-              if (trimmed.startsWith("data: ")) {
-                const jsonStr = trimmed.slice(6);
-
-                // Gemini sends [DONE] or empty data at end
-                if (jsonStr === "[DONE]" || !jsonStr) continue;
-
-                try {
-                  const parsed = JSON.parse(jsonStr);
-                  const text =
-                    parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-                  if (text) {
-                    controller.enqueue(new TextEncoder().encode(text));
-                  }
-                } catch {
-                  // Skip malformed JSON chunks — partial SSE data is expected
-                }
-              }
-            }
-          }
-
-          // Flush any remaining buffer content
-          if (buffer.trim().startsWith("data: ")) {
-            const jsonStr = buffer.trim().slice(6);
-            if (jsonStr && jsonStr !== "[DONE]") {
-              try {
-                const parsed = JSON.parse(jsonStr);
-                const text =
-                  parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (text) {
-                  controller.enqueue(new TextEncoder().encode(text));
-                }
-              } catch {
-                // Ignore trailing partial data
-              }
-            }
-          }
-        } catch (err) {
-          console.error("[tutor-chat] Stream read error:", err);
-          controller.error(err);
-        } finally {
-          controller.close();
-          reader.releaseLock();
-        }
-      },
-    });
-
     return new Response(stream, {
       status: 200,
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-cache",
-        "Transfer-Encoding": "chunked",
       },
     });
   } catch (err: unknown) {

@@ -43,8 +43,8 @@ export default function LoginPage() {
       } else {
         router.push("/");
       }
-    } catch (err: any) {
-      setError(err.message || "An error occurred during login");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "An error occurred during login");
     } finally {
       setIsLoading(false);
     }
@@ -122,7 +122,7 @@ export default function LoginPage() {
         </form>
 
         <div className="mt-6 text-center text-sm text-slate-400">
-          Don't have an account?{" "}
+          Don&apos;t have an account?{" "}
           <Link href="/auth/signup" className="text-accentSky hover:text-indigoSoft transition-colors font-medium">
             Sign up
           </Link>

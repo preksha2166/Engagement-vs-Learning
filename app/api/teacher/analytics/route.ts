@@ -1,11 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
 import { internalError } from "@/lib/api-errors";
 
 // ─── Route handler ───────────────────────────────────────────────────────────
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     let currentUser;
     try {

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Loader2, LogOut, MessageCircle, PlayCircle, Sparkles, Trash2, Trophy, User } from "lucide-react";
+import { FileText, LogOut, MessageCircle, PlayCircle, Sparkles, Trash2, Trophy, User } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { JoinClassForm } from "@/components/JoinClassForm";
 import {
@@ -45,6 +45,26 @@ function computeProgress(syllabus: SyllabusChapter[]): number {  const allSubtop
   if (total === 0) return 0;
   const completed = allSubtopics.filter((s) => s.completed).length;
   return Math.round((completed / total) * 100);
+}
+
+function firstSubtopicRef(
+  subject: DashboardSubject | undefined,
+): ActiveSubtopicRef | null {
+  const chapter = subject?.syllabus[0];
+  const subtopic = chapter?.subtopics[0];
+  if (!subject || !chapter || !subtopic) return null;
+  return { subjectId: subject.id, chapterId: chapter.id, subtopicId: subtopic.id };
+}
+
+const subscribeNever = () => () => {};
+
+/** False during server render and hydration, true once running on the client. */
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
 }
 
 function isChapterComplete(chapter: SyllabusChapter): boolean {
@@ -108,19 +128,17 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [subjects, setSubjects] = useState<DashboardSubject[]>([]);
-  const [isHydrated, setIsHydrated] = useState(false);
-  const [hasInitializedSelection, setHasInitializedSelection] = useState(false);
+  const isHydrated = useIsClient();
   const [activeSubjectId, setActiveSubjectId] = useState<number | null>(null);
-  const [activeSubtopicRef, setActiveSubtopicRef] =
+  const [selectedSubtopicRef, setActiveSubtopicRef] =
     useState<ActiveSubtopicRef | null>(null);
   const [activeTab, setActiveTab] = useState<LearningTab>("Videos");
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [markingDone, setMarkingDone] = useState(false);
   const [aiMessage, setAiMessage] = useState("");  const [aiReply, setAiReply] = useState<string | null>(null);
   const [aiIsSending, setAiIsSending] = useState(false);
-  const [teacherResources, setTeacherResources] = useState<TeacherResource[]>(
-    [],
-  );
+  // Nothing loads teacher resources into the student view yet, so this stays empty.
+  const [teacherResources] = useState<TeacherResource[]>([]);
   const [editMode, setEditMode] = useState(false);
 
   const { data: userProfile = null } = useQuery({
@@ -137,34 +155,19 @@ export default function StudentDashboardPage() {
     staleTime: 0,
   });
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    setIsHydrated(true);
-  }, []);
+  // Copy fresh API data into local state (which also holds unsaved title
+  // edits) whenever the query returns a new result.
+  // Starts undefined (not subjectsFromApi) so cached data on mount still syncs.
+  const [syncedSubjects, setSyncedSubjects] = useState<
+    DashboardSubject[] | undefined
+  >(undefined);
+  if (subjectsFromApi !== syncedSubjects) {
+    setSyncedSubjects(subjectsFromApi);
+    if (subjectsFromApi) setSubjects(subjectsFromApi);
+  }
 
-  useEffect(() => {
-    if (subjectsFromApi) {
-      setSubjects(subjectsFromApi);
-    }
-  }, [subjectsFromApi]);
-
-  useEffect(() => {
-    if (!subjects.length || hasInitializedSelection) return;
-
-    const first = subjects[0];
-    setActiveSubjectId(first.id);
-    const firstChapter = first.syllabus[0];
-    const firstSubtopic = firstChapter?.subtopics[0];
-    if (firstChapter && firstSubtopic) {
-      setActiveSubtopicRef({
-        subjectId: first.id,
-        chapterId: firstChapter.id,
-        subtopicId: firstSubtopic.id,
-      });
-    }
-    setHasInitializedSelection(true);
-  }, [subjects, hasInitializedSelection]);
-
+  // Until the student picks a subtopic, default to the first subject's first one.
+  const activeSubtopicRef = selectedSubtopicRef ?? firstSubtopicRef(subjects[0]);
 
   if (!isHydrated) {
     return null;
@@ -256,9 +259,6 @@ export default function StudentDashboardPage() {
         )
       : [];
 
-  const currentChapterComplete =
-    currentSubtopicDetails &&
-    isChapterComplete(currentSubtopicDetails.chapter);
   const handleChapterTitleChange = (
     subjectId: number,
     chapterId: string,

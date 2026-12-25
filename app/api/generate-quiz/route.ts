@@ -4,16 +4,13 @@ import { requireUser, AuthError } from "@/lib/auth";
 import { internalError } from "@/lib/api-errors";
 import { canAccessSubject } from "@/lib/access";
 import { checkRateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { AiOutputError, generateValidatedJson } from "@/lib/ai-json";
 import {
   QuizGenerationResultSchema,
   type QuizGenerationResult,
 } from "@/lib/schemas/quiz";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
-
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_API_BASE =
-  "https://generativelanguage.googleapis.com/v1beta/models";
 
 function buildSystemPrompt(subtopicTitles: string, subjectName: string) {
   return `You are generating a 5-question multiple-choice quiz for college students on these subtopics: ${subtopicTitles} from the subject ${subjectName}.
@@ -41,110 +38,17 @@ difficultyTier must be one of: "POOR", "AVERAGE", "ADVANCED".
 There must be exactly 5 questions with exactly 4 options each.`;
 }
 
-// ─── Gemini API helper ───────────────────────────────────────────────────────
+// ─── Gemini call (validated, one stricter retry) ─────────────────────────────
 
-async function callGemini(systemPrompt: string): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
-
-  const url = `${GEMINI_API_BASE}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      generationConfig: {
-        responseMimeType: "application/json",
-      },
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: "Generate the quiz now following the system instructions exactly.",
-            },
-          ],
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Gemini API error (${response.status}): ${errorBody.slice(0, 500)}`,
-    );
-  }
-
-  const data = await response.json();
-  const textContent = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!textContent) {
-    throw new Error("Gemini returned an empty or malformed response");
-  }
-
-  return textContent;
-}
-
-// ─── Parse + validate with one retry ─────────────────────────────────────────
-
-async function generateWithRetry(
+function generateQuiz(
   subtopicTitles: string,
   subjectName: string,
 ): Promise<QuizGenerationResult> {
-  // First attempt
-  const raw1 = await callGemini(
-    buildSystemPrompt(subtopicTitles, subjectName),
-  );
-  const parsed1 = tryParseAndValidate(raw1);
-  if (parsed1.success) return parsed1.data;
-
-  // Retry with stricter prompt
-  const raw2 = await callGemini(
-    buildRetrySystemPrompt(subtopicTitles, subjectName),
-  );
-  const parsed2 = tryParseAndValidate(raw2);
-  if (parsed2.success) return parsed2.data;
-
-  throw new ValidationError(
-    "Gemini output failed Zod validation after retry",
-    parsed2.error,
-  );
-}
-
-function tryParseAndValidate(raw: string):
-  | { success: true; data: QuizGenerationResult }
-  | { success: false; error: string } {
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return { success: false, error: `Invalid JSON: ${raw.slice(0, 200)}` };
-  }
-
-  const result = QuizGenerationResultSchema.safeParse(json);
-  if (result.success) {
-    return { success: true, data: result.data };
-  }
-
-  const issues = result.error.issues
-    .map((i) => `${i.path.join(".")}: ${i.message}`)
-    .join("; ");
-  return { success: false, error: issues };
-}
-
-class ValidationError extends Error {
-  public details: string;
-  constructor(message: string, details: string) {
-    super(message);
-    this.name = "ValidationError";
-    this.details = details;
-  }
+  return generateValidatedJson(QuizGenerationResultSchema, {
+    systemPrompt: buildSystemPrompt(subtopicTitles, subjectName),
+    retrySystemPrompt: buildRetrySystemPrompt(subtopicTitles, subjectName),
+    userText: "Generate the quiz now following the system instructions exactly.",
+  });
 }
 
 // Fields safe to send to the student — never include correctIndex.
@@ -244,9 +148,9 @@ export async function POST(req: NextRequest) {
 
     let parsed: QuizGenerationResult;
     try {
-      parsed = await generateWithRetry(subtopicTitles, subjectName);
+      parsed = await generateQuiz(subtopicTitles, subjectName);
     } catch (err) {
-      if (err instanceof ValidationError) {
+      if (err instanceof AiOutputError) {
         return NextResponse.json(
           {
             error:

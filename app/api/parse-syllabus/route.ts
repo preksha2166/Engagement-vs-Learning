@@ -4,15 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { requireUser, AuthError } from "@/lib/auth";
 import { internalError } from "@/lib/api-errors";
 import { generateJoinCode } from "@/lib/access";
+import { AiOutputError, generateValidatedJson } from "@/lib/ai-json";
 import {
   SyllabusParseResultSchema,
   type SyllabusParseResult,
 } from "@/lib/schemas/syllabus";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
-
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 const SYSTEM_PROMPT = `You are an academic syllabus parser. Given raw text from a syllabus PDF, extract the chapter/unit structure. Output ONLY valid JSON in this exact shape:
 { "chapters": [{ "title": "string", "subtopics": [{ "title": "string" }] }] }
@@ -34,108 +32,14 @@ You MUST return ONLY a JSON object with this EXACT structure — no markdown fen
   ]
 }`;
 
-// ─── Gemini API helper ───────────────────────────────────────────────────────
+// ─── Gemini call (validated, one stricter retry) ─────────────────────────────
 
-async function callGemini(
-  syllabusText: string,
-  systemPrompt: string,
-): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured");
-  }
-
-  const url = `${GEMINI_API_BASE}/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      generationConfig: {
-        responseMimeType: "application/json",
-      },
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: `Parse the following syllabus text and extract the chapter/subtopic structure:\n\n${syllabusText}`,
-            },
-          ],
-        },
-      ],
-    }),
+function parseSyllabusText(syllabusText: string): Promise<SyllabusParseResult> {
+  return generateValidatedJson(SyllabusParseResultSchema, {
+    systemPrompt: SYSTEM_PROMPT,
+    retrySystemPrompt: RETRY_SYSTEM_PROMPT,
+    userText: `Parse the following syllabus text and extract the chapter/subtopic structure:\n\n${syllabusText}`,
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Gemini API error (${response.status}): ${errorBody.slice(0, 500)}`,
-    );
-  }
-
-  const data = await response.json();
-  const textContent = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!textContent) {
-    throw new Error("Gemini returned an empty or malformed response");
-  }
-
-  return textContent;
-}
-
-// ─── Parse + validate with one retry ─────────────────────────────────────────
-
-async function parseWithRetry(
-  syllabusText: string,
-): Promise<SyllabusParseResult> {
-  // First attempt
-  const raw1 = await callGemini(syllabusText, SYSTEM_PROMPT);
-  const parsed1 = tryParseAndValidate(raw1);
-  if (parsed1.success) return parsed1.data;
-
-  // Retry with stricter prompt
-  const raw2 = await callGemini(syllabusText, RETRY_SYSTEM_PROMPT);
-  const parsed2 = tryParseAndValidate(raw2);
-  if (parsed2.success) return parsed2.data;
-
-  throw new ValidationError(
-    "Gemini output failed Zod validation after retry",
-    parsed2.error,
-  );
-}
-
-function tryParseAndValidate(raw: string):
-  | { success: true; data: SyllabusParseResult }
-  | { success: false; error: string } {
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return { success: false, error: `Invalid JSON: ${raw.slice(0, 200)}` };
-  }
-
-  const result = SyllabusParseResultSchema.safeParse(json);
-  if (result.success) {
-    return { success: true, data: result.data };
-  }
-
-  const issues = result.error.issues
-    .map((i) => `${i.path.join(".")}: ${i.message}`)
-    .join("; ");
-  return { success: false, error: issues };
-}
-
-class ValidationError extends Error {
-  public details: string;
-  constructor(message: string, details: string) {
-    super(message);
-    this.name = "ValidationError";
-    this.details = details;
-  }
 }
 
 // ─── Prisma persistence ─────────────────────────────────────────────────────
@@ -317,9 +221,9 @@ export async function POST(req: NextRequest) {
 
     let parsed: SyllabusParseResult;
     try {
-      parsed = await parseWithRetry(syllabusText);
+      parsed = await parseSyllabusText(syllabusText);
     } catch (err) {
-      if (err instanceof ValidationError) {
+      if (err instanceof AiOutputError) {
         return NextResponse.json(
           {
             error: "AI output did not match the expected schema after retry.",

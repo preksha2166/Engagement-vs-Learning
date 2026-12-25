@@ -62,6 +62,67 @@ function parseOptions(raw: unknown): string[] {
   return [];
 }
 
+/** Loads the chapter's names, then its quiz (generating one if needed). */
+async function fetchQuizData(
+  subjectId: string,
+  chapterId: string,
+  onChapterInfo: (info: { subjectName: string; chapterTitle: string }) => void,
+): Promise<QuizData> {
+  const subjectsRes = await fetch("/api/subjects");
+  if (!subjectsRes.ok) throw new Error("Failed to load chapter info.");
+
+  const subjectsData = await subjectsRes.json();
+  const subject = (
+    subjectsData.subjects as Array<{
+      id: string;
+      name: string;
+      chapters: Array<{ id: string; title: string }>;
+    }>
+  ).find((s) => s.id === subjectId);
+
+  const chapter = subject?.chapters.find((c) => c.id === chapterId);
+  if (!subject || !chapter) {
+    throw new Error("Chapter not found.");
+  }
+
+  onChapterInfo({ subjectName: subject.name, chapterTitle: chapter.title });
+
+  const quizRes = await fetch("/api/generate-quiz", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chapterId }),
+  });
+
+  if (!quizRes.ok) {
+    const errData = await quizRes.json().catch(() => ({}));
+    throw new Error(
+      (errData as { error?: string }).error ?? "Failed to generate quiz.",
+    );
+  }
+
+  const quizData = await quizRes.json();
+  const rawQuiz = quizData.quiz as {
+    id: string;
+    questions: Array<{
+      id: string;
+      questionText: string;
+      options: unknown;
+    }>;
+  };
+
+  const questions: QuizQuestion[] = rawQuiz.questions.map((q) => ({
+    id: q.id,
+    questionText: q.questionText,
+    options: parseOptions(q.options),
+  }));
+
+  if (questions.length === 0) {
+    throw new Error("Quiz has no questions.");
+  }
+
+  return { id: rawQuiz.id, questions };
+}
+
 export default function ChapterQuizPage() {
   const params = useParams<{ subjectId: string; chapterId: string }>();
   const router = useRouter();
@@ -79,7 +140,36 @@ export default function ChapterQuizPage() {
   const [result, setResult] = useState<QuizResult | null>(null);
   const [showPointsAnim, setShowPointsAnim] = useState(false);
 
-  const loadQuiz = useCallback(async () => {
+  // Starts a fetch and applies its results only in async callbacks, so it is
+  // safe to call from an effect. Returns a cancel function for stale requests.
+  const startQuizFetch = useCallback(() => {
+    let cancelled = false;
+    fetchQuizData(params.subjectId, params.chapterId, (info) => {
+      if (cancelled) return;
+      setSubjectName(info.subjectName);
+      setChapterTitle(info.chapterTitle);
+    }).then(
+      (data) => {
+        if (cancelled) return;
+        setQuiz(data);
+        setAnswers(new Array(data.questions.length).fill(-1));
+        setPhase("quiz");
+      },
+      (err: unknown) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Something went wrong.");
+        setPhase("loading");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [params.chapterId, params.subjectId]);
+
+  // Initial state is already "loading", so the first load needs no reset.
+  useEffect(() => startQuizFetch(), [startQuizFetch]);
+
+  const loadQuiz = () => {
     setPhase("loading");
     setError(null);
     setCurrentIndex(0);
@@ -87,73 +177,8 @@ export default function ChapterQuizPage() {
     setSelectedOption(null);
     setResult(null);
     setShowPointsAnim(false);
-
-    try {
-      const subjectsRes = await fetch("/api/subjects");
-      if (!subjectsRes.ok) throw new Error("Failed to load chapter info.");
-
-      const subjectsData = await subjectsRes.json();
-      const subject = (
-        subjectsData.subjects as Array<{
-          id: string;
-          name: string;
-          chapters: Array<{ id: string; title: string }>;
-        }>
-      ).find((s) => s.id === params.subjectId);
-
-      const chapter = subject?.chapters.find((c) => c.id === params.chapterId);
-      if (!subject || !chapter) {
-        throw new Error("Chapter not found.");
-      }
-
-      setSubjectName(subject.name);
-      setChapterTitle(chapter.title);
-
-      const quizRes = await fetch("/api/generate-quiz", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chapterId: params.chapterId }),
-      });
-
-      if (!quizRes.ok) {
-        const errData = await quizRes.json().catch(() => ({}));
-        throw new Error(
-          (errData as { error?: string }).error ?? "Failed to generate quiz.",
-        );
-      }
-
-      const quizData = await quizRes.json();
-      const rawQuiz = quizData.quiz as {
-        id: string;
-        questions: Array<{
-          id: string;
-          questionText: string;
-          options: unknown;
-        }>;
-      };
-
-      const questions: QuizQuestion[] = rawQuiz.questions.map((q) => ({
-        id: q.id,
-        questionText: q.questionText,
-        options: parseOptions(q.options),
-      }));
-
-      if (questions.length === 0) {
-        throw new Error("Quiz has no questions.");
-      }
-
-      setQuiz({ id: rawQuiz.id, questions });
-      setAnswers(new Array(questions.length).fill(-1));
-      setPhase("quiz");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-      setPhase("loading");
-    }
-  }, [params.chapterId, params.subjectId]);
-
-  useEffect(() => {
-    void loadQuiz();
-  }, [loadQuiz]);
+    startQuizFetch();
+  };
 
   const totalQuestions = quiz?.questions.length ?? 0;
   const currentQuestion = quiz?.questions[currentIndex];
@@ -223,9 +248,7 @@ export default function ChapterQuizPage() {
     }
   };
 
-  const handleRetry = () => {
-    void loadQuiz();
-  };
+  const handleRetry = loadQuiz;
 
   const progressPct =
     totalQuestions > 0 ? ((currentIndex + 1) / totalQuestions) * 100 : 0;
@@ -247,7 +270,7 @@ export default function ChapterQuizPage() {
           {error}
           <button
             type="button"
-            onClick={() => void loadQuiz()}
+            onClick={loadQuiz}
             className="ml-2 underline hover:text-rose-100"
           >
             Retry
