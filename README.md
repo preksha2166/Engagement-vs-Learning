@@ -1,5 +1,15 @@
 # AI Tutor: Hyper-Personalized Adaptive Learning Engine 🎓
 
+> **Research results:** [Engagement, immediate learning, or durable learning? An off-policy audit of a patented hybrid tutor recommender](research/paper/draft.md)
+>
+> We rebuilt the patented hybrid recommender (SVD + TF-IDF + recency-weighted engagement + K-Means) and evaluated it offline on 22k EdNet learners and on OULAD, using doubly-robust off-policy estimators validated on semi-synthetic data:
+> - It performs on par with learners' own choices.
+> - Learning-tuned policies raise immediate learning by about 4 points, but only about 0.5 points of that survives to the next day.
+> - Within practice, easy questions buy engagement at a learning cost.
+> - The findings replicate across 3 learner samples.
+>
+> Code, figures and an interactive demo are in [`research/`](research/README.md).
+
 AI Tutor is a modern LMS built for the AI era. It transforms static syllabi (PDFs) into dynamic, multi-level learning paths using Gemini 3 Flash.
 
 ## ✨ Core Features

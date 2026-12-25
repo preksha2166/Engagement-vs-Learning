@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recommender learning demo</title>
+<meta name="claude:search" content="An interactive demo comparing an engagement-tuned hybrid tutor recommender with recommendation policies learned to maximise learning, on real anonymised EdNet students. Pick a student, slide between engagement and learning, and switch between immediate and next-day learning to see what each policy recommends and its estimated effect. Clean white page with a green headline band, bar rows and a frontier chart; similar to a research results explorer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f3ee);--sub:light-dark(#555a63,#9fb3a9);
+--line:light-dark(#e3e6ea,#1d3328);--mist:light-dark(#eafaf2,#0d241a);--green:#00a862;--band:light-dark(#00a862,#0a7a48);
+--pat:light-dark(#e4572e,#ff7a52);--card:light-dark(#ffffff,#0b1b14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig b{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);max-width:22ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+h3{font-size:19px}
+p{margin:.4em 0;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:#fff}
+.top p{color:#e8fff3}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0;margin-top:28px;border-top:2px solid #ffffff66}
+.fig{padding:14px 18px 4px 0}
+.fig b{display:block;font-size:clamp(30px,3.6vw,44px);font-weight:700}
+.fig span{font-size:14px;color:#e8fff3}
+.sub{color:var(--sub);font-size:14px}
+.controls{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:end;margin:18px 0 22px}
+label{font-size:14px;color:var(--sub);display:grid;gap:4px}
+select,input[type=range]{font:16px Inter,sans-serif}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);max-width:100%}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:var(--card);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--green);color:#fff}
+button.nav{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer;padding:0 12px}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.slide{min-width:240px;flex:1 1 260px;max-width:420px}
+.slide input{width:100%;accent-color:var(--green);height:44px}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--sub);margin-top:-8px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:28px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.prof{background:var(--mist);border-radius:14px;padding:18px}
+.prof dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0 0;font-size:15px}
+.prof dt{color:var(--sub)}.prof dd{margin:0;font-weight:500}
+.picks{display:grid;gap:10px;margin-top:16px}
+.pick{border-left:4px solid var(--c);padding:6px 0 6px 12px}
+.pick b{display:block;font-weight:600}
+.pick span{font-size:14px;color:var(--sub)}
+.menu{display:grid;gap:4px}
+.mh,.row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:center}
+.mh{font-size:13px;color:var(--sub);padding:0 10px 4px}
+.row{padding:10px;border-radius:10px;border:1px solid transparent}
+.row.on{border-color:var(--green);background:var(--mist)}
+.name b{display:block;font-weight:600;font-size:15px}
+.name small{font-size:13px;color:var(--sub)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tag{font-size:12.5px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--sub)}
+.tag.g{background:var(--green);border-color:var(--green);color:#fff}
+.tag.o{border-color:var(--pat);color:var(--pat)}
+.tag.w{border-style:dashed}
+.bar{position:relative;height:22px;background:light-dark(#f1f3f5,#10261c);border-radius:6px;overflow:hidden}
+.bar i{position:absolute;inset-block:0;left:var(--z);width:var(--w);background:var(--c);border-radius:4px}
+.bar em{position:absolute;inset-block:0;left:var(--z);width:1px;background:var(--sub);opacity:.5}
+.bar s{position:absolute;right:6px;top:1px;font-size:12.5px;text-decoration:none;color:var(--ink)}
+.chart{width:100%;height:360px;display:block}
+.chart text{font:13px Inter,sans-serif;fill:var(--sub)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--sub);margin-top:8px}
+.foot{border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .25s,left .25s}}
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>The patented recommender mirrors what students already do. Learning-tuned picks teach more, but mostly that same day.</h1>
+<p>Offline audit on real, anonymised EdNet students: pick a student below to see what each policy would recommend next.</p>
+<div class="figs" id="figs">
+<div class="fig"><b id="f1">+4.0 pts</b><span>immediate learning vs patented: correct answers on the next same-concept question, above expected</span></div>
+<div class="fig"><b id="f2">+0.5 pts</b><span>durable learning vs patented: same measure, answer at least 24 h later</span></div>
+<div class="fig"><b id="f3">0.7% → 25%</b><span>share of lecture recommendations, patented → learning-tuned</span></div>
+</div>
+</div>
+</header>
+
+<main>
+<section class="band">
+<div class="wrap">
+<h2>One student, three recommenders</h2>
+<p class="sub">Each recommender picks one of six kinds of next activity. Bars show this student's estimated outcome for each option, from the learned policy's models, which were fitted on other students. The learned policy picks the option with the best weighted score among options that occur in the logs.</p>
+<div class="controls">
+<label>Student
+<select id="stu"></select></label>
+<label>Level
+<select id="lvl"><option value="all">All levels</option><option value="0">Beginner (quiz &lt;50%)</option><option value="1">Intermediate (50–80%)</option><option value="2">Advanced (&gt;80%)</option></select></label>
+<div><div class="sub" style="font-size:14px;margin-bottom:4px">Learning measured</div>
+<div class="seg" role="group" aria-label="Learning measure"><button id="mL" aria-pressed="true">Immediately</button><button id="mD" aria-pressed="false">≥24 h later</button></div></div>
+<label class="slide">Learned policy optimises
+<input id="lam" type="range" min="0" max="10" step="1" value="10" aria-describedby="lamv">
+<div class="ends"><span>Engagement</span><span id="lamv">λ = 1.0</span><span>Learning</span></div></label>
+<div style="display:flex;gap:8px"><button class="nav" id="prev" aria-label="Previous student">←</button><button class="nav" id="next" aria-label="Next student">→</button><button class="nav" id="rand">Random</button></div>
+</div>
+
+<div class="grid">
+<aside class="prof" id="prof"></aside>
+<div>
+<div class="mh"><span>Option</span><span>Engagement (0–100)</span><span id="lh">Learning (pts above expected)</span></div>
+<div class="menu" id="menu"></div>
+<p class="sub" style="margin-top:10px">Dashed tag: students like this one almost never got this option in the logs (under 2%), so the learned policy is not allowed to pick it, however good its estimate looks.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" style="background:var(--mist)">
+<div class="wrap">
+<h2 id="fh">Across all test students: the engagement–learning frontier</h2>
+<p class="sub" id="fs"></p>
+<svg class="chart" id="chart" role="img" aria-label="Frontier chart of engagement versus learning for learned policies and the patented hybrid"></svg>
+<div class="legend"><span><svg width="26" height="10"><line x1="0" y1="5" x2="26" y2="5" stroke="#00a862" stroke-width="3"/></svg> learned policies, λ from 0 to 1</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#00a862"/></svg> slider position</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#e4572e"/></svg> patented hybrid</span><span><svg width="12" height="12"><rect x="1" y="1" width="10" height="10" fill="#8a8f98"/></svg> students' own choices</span></div>
+</div>
+</section>
+
+<section class="band foot">
+<div class="wrap cols">
+<div><h3>How these numbers were made</h3>
+<p class="sub">Students' activity logs from EdNet (anonymised, public). Each decision is the start of a question set or lecture. The patented hybrid (SVD + TF-IDF + 60/40 engagement score + K-Means + levels) was rebuilt from the claims. Learned policies were trained on different students with doubly-robust offline learning.</p></div>
+<div><h3>How to read them</h3>
+<p class="sub">Frontier values are clipped doubly-robust estimates over <span id="nt"></span> test decisions; 95% intervals are in the paper. Per-student bars are model estimates for that one student and are noisy. Learning is correctness on the next same-concept answer minus what an independent model expected beforehand.</p></div>
+<div><h3>What this does not show</h3>
+<p class="sub">These are offline estimates from logs, not a classroom trial. Lecture gains are largest immediately after the lecture and shrink about eightfold a day later. Shown: a random 240 of the test students, 80 per level.</p></div>
+</div>
+</section>
+</main>
+
+<script src="data.js"></script>
+<script>
+{
+const D = window.DEMO;
+const ARMS = [
+  ["Hard practice", "Questions it predicts they get right under 55% of the time"],
+  ["Medium practice", "Questions with 55–75% predicted success"],
+  ["Easy practice", "Questions with over 75% predicted success"],
+  ["Lecture on a weak concept", "Video on a concept below 55% mastery"],
+  ["Lecture on a medium concept", "Video on a concept at 55–75% mastery"],
+  ["Lecture on a known concept", "Video on a concept above 75% mastery"]
+];
+const LEVEL = ["Beginner", "Intermediate", "Advanced"];
+const $ = id => document.getElementById(id);
+const st = {i: 0, m: "L", lam: 10, lvl: "all"};
+try { Object.assign(st, JSON.parse(localStorage.getItem("demo-state") || "{}")); } catch (e) {}
+
+const list = () => D.students.filter(s => st.lvl === "all" || String(s.level) === st.lvl);
+const fmtE = v => (v * 100).toFixed(1);
+const fmtL = v => (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(1);
+
+function fillSelect() {
+  const L = list();
+  $("stu").innerHTML = L.map((s, k) => `<option value="${k}">Student ${k + 1} · ${LEVEL[s.level]} · ${Math.round(s.acc * 100)}% correct so far</option>`).join("");
+  if (st.i >= L.length) st.i = 0;
+  $("stu").value = st.i;
+}
+
+function render() {
+  const L = list(), s = L[st.i];
+  if (!s) return;
+  const lr = st.m === "L" ? s.L : s.D;
+  const learned = (st.m === "L" ? s.lamL : s.lamD)[st.lam];
+  const pv = (pi, q) => pi.reduce((a, p, k) => a + p * q[k], 0);
+  const one = k => ARMS.map((_, j) => j === k ? 1 : 0);
+  $("lamv").textContent = "λ = " + (st.lam / 10).toFixed(1);
+  $("lh").textContent = st.m === "L" ? "Learning, immediate (pts above expected)" : "Learning, ≥24 h later (pts above expected)";
+  for (const [id, on] of [["mL", st.m === "L"], ["mD", st.m === "D"]]) $(id).setAttribute("aria-pressed", on);
+
+  const obs = st.m === "L" ? s.obsL : s.obsD;
+  $("prof").innerHTML = `<h3>Student ${st.i + 1} of ${L.length}</h3>
+  <dl><dt>Level (patent rule)</dt><dd>${LEVEL[s.level]}, recent quizzes ${Math.round(s.quiz * 100)}%</dd>
+  <dt>Activities so far</dt><dd>${s.n}</dd><dt>Correct so far</dt><dd>${Math.round(s.acc * 100)}%</dd>
+  <dt>Video vs text time</dt><dd>${Math.round(s.video * 100)}% video</dd>
+  <dt>This session</dt><dd>activity ${s.pos}, ${s.gap < 60 ? Math.round(s.gap) + " min" : Math.round(s.gap / 60) + " h"} since last</dd></dl>
+  <div class="picks">
+  <div class="pick" style="--c:var(--pat)"><b>Patented hybrid</b><span>mostly ${ARMS[s.pat.indexOf(Math.max(...s.pat))][0].toLowerCase()} · est. engagement ${fmtE(pv(s.pat, s.E))}, learning ${fmtL(pv(s.pat, lr))}</span></div>
+  <div class="pick" style="--c:var(--green)"><b>Learned policy, λ ${(st.lam / 10).toFixed(1)}</b><span>${ARMS[learned][0].toLowerCase()} · est. engagement ${fmtE(s.E[learned])}, learning ${fmtL(lr[learned])}</span></div>
+  <div class="pick" style="--c:var(--sub)"><b>What the student actually did</b><span>${ARMS[s.did][0].toLowerCase()} · ${obs === null ? "no same-concept answer followed in the window" : "observed " + fmtL(obs) + " pts (from the next answer or few; noisy)"}</span></div>
+  </div>`;
+
+  const eMin = 0, eMax = Math.max(0.6, ...s.E);
+  const lAbs = Math.max(0.05, ...lr.map(Math.abs));
+  $("menu").innerHTML = ARMS.map(([n, d], k) => {
+    const tags = [];
+    if (k === learned) tags.push(`<span class="tag g">learned policy picks this</span>`);
+    if (s.pat[k] >= 0.05) tags.push(`<span class="tag o">patented: ${Math.round(s.pat[k] * 100)}% of its top 10</span>`);
+    if (k === s.did) tags.push(`<span class="tag">student chose this</span>`);
+    if (!s.sup[k]) tags.push(`<span class="tag w">too rare in logs: excluded</span>`);
+    const ew = (s.E[k] - eMin) / (eMax - eMin) * 100;
+    const lv = lr[k], half = 50, lw = Math.abs(lv) / lAbs * 50;
+    return `<div class="row${k === learned ? " on" : ""}">
+      <div class="name"><b>${n}</b><small>${d}</small><div class="tags">${tags.join("")}</div></div>
+      <div class="bar" style="--c:#8fd9b6;--z:0%;--w:${ew.toFixed(1)}%"><i></i><s>${fmtE(s.E[k])}</s></div>
+      <div class="bar" style="--c:${lv >= 0 ? "var(--green)" : "var(--pat)"};--z:${(lv >= 0 ? half : half - lw).toFixed(1)}%;--w:${lw.toFixed(1)}%"><em style="--z:50%"></em><i></i><s>${fmtL(lv)}</s></div>
+    </div>`;
+  }).join("");
+  drawChart();
+  try { localStorage.setItem("demo-state", JSON.stringify(st)); } catch (e) {}
+}
+
+function drawChart() {
+  const svg = $("chart"), F = D.frontier[st.m];
+  const W = svg.clientWidth || 700, H = svg.clientHeight || 360, m = {l: 64, r: 20, t: 16, b: 48};
+  const pts = F.lam.map(p => [p[1], p[2]]).concat([F.pat, F.log, F.pop]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const pad = (a, b) => [(a - (b - a) * 0.12), (b + (b - a) * 0.18)];
+  const [x0, x1] = pad(Math.min(...xs), Math.max(...xs)), [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
+  const X = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const ticks = (a, b, n) => Array.from({length: n}, (_, i) => a + (b - a) * (i + 0.5) / n);
+  let g = "";
+  for (const t of ticks(y0, y1, 4)) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end">${fmtL(t)}</text>`;
+  for (const t of ticks(x0, x1, 4)) g += `<text x="${X(t)}" y="${H - m.b + 20}" text-anchor="middle">${fmtE(t)}</text>`;
+  g += `<text x="${(m.l + W - m.r) / 2}" y="${H - 8}" text-anchor="middle">Engagement (0–100)</text>`;
+  g += `<text transform="translate(16 ${(m.t + H - m.b) / 2}) rotate(-90)" text-anchor="middle">${st.m === "L" ? "Immediate" : "Durable (≥24 h)"} learning, pts</text>`;
+  g += `<polyline fill="none" stroke="#00a862" stroke-width="3" points="${F.lam.map(p => X(p[1]) + "," + Y(p[2])).join(" ")}"/>`;
+  const cur = F.lam[st.lam];
+  g += `<circle cx="${X(F.pat[0])}" cy="${Y(F.pat[1])}" r="8" fill="#e4572e"/><text x="${X(F.pat[0]) + 12}" y="${Y(F.pat[1]) + 4}">Patented hybrid</text>`;
+  g += `<rect x="${X(F.log[0]) - 6}" y="${Y(F.log[1]) - 6}" width="12" height="12" fill="#8a8f98"/><text x="${X(F.log[0]) + 12}" y="${Y(F.log[1]) - 8}">Students' own choices</text>`;
+  g += `<circle cx="${X(cur[1])}" cy="${Y(cur[2])}" r="9" fill="#00a862" stroke="var(--bg)" stroke-width="3"/><text x="${X(cur[1]) - 12}" y="${Y(cur[2]) - 14}" text-anchor="end">λ ${cur[0].toFixed(1)}</text>`;
+  svg.innerHTML = g;
+  const dE = cur[1] - F.pat[0], dL = cur[2] - F.pat[1];
+  $("fs").textContent = `At λ ${cur[0].toFixed(1)} the learned policy scores ${fmtE(cur[1])} on engagement and ${fmtL(cur[2])} pts on ${st.m === "L" ? "immediate" : "durable"} learning: ${dE >= 0 ? "+" : "−"}${Math.abs(dE * 100).toFixed(1)} engagement and ${fmtL(dL)} pts learning compared with the patented hybrid.`;
+}
+
+$("nt").textContent = D.n_test.toLocaleString();
+$("lvl").value = st.lvl;
+fillSelect();
+$("lam").value = st.lam;
+$("stu").addEventListener("change", e => { st.i = +e.target.value; render(); });
+$("lvl").addEventListener("change", e => { st.lvl = e.target.value; st.i = 0; fillSelect(); render(); });
+$("mL").addEventListener("click", () => { st.m = "L"; render(); });
+$("mD").addEventListener("click", () => { st.m = "D"; render(); });
+$("lam").addEventListener("input", e => { st.lam = +e.target.value; render(); });
+const step = d => { const n = list().length; st.i = (st.i + d + n) % n; $("stu").value = st.i; render(); };
+$("prev").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
+$("rand").addEventListener("click", () => { st.i = Math.floor(Math.random() * list().length); $("stu").value = st.i; render(); });
+const ro = new ResizeObserver(drawChart);
+ro.observe($("chart"));
+render();
+}
+</script>
+</body>
+</html>

@@ -37,3 +37,14 @@ next-env.d.ts
 
 # prisma
 prisma/generated/
+
+# local tooling and private files
+.claude/
+patent.pdf
+
+# research: data stays outside the repo; python caches
+research/data/
+__pycache__/
+*.pyc
+research/outputs/log_*.txt
+research/outputs/seeds/*/log.txt
